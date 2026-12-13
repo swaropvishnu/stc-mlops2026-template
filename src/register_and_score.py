@@ -13,73 +13,75 @@ EXPERIMENT_NAME = "ai4i"
 MODEL_NAME = "ai4i-clf"
 MODEL_ALIAS = "champion"
 
-# Connect to MLflow
-mlflow.set_tracking_uri(TRACKING_URI)
-client = MlflowClient(tracking_uri=TRACKING_URI)
 
-# Find the latest Optuna parent run
-experiment = client.get_experiment_by_name(EXPERIMENT_NAME)
+def main():
+    mlflow.set_tracking_uri(TRACKING_URI)
+    client = MlflowClient(tracking_uri=TRACKING_URI)
 
-runs = client.search_runs(
-    experiment_ids=[experiment.experiment_id],
-    filter_string="tags.mlflow.runName = 'optuna_search'",
-    order_by=["attributes.start_time DESC"],
-    max_results=1
-)
+    experiment = client.get_experiment_by_name(EXPERIMENT_NAME)
 
-if not runs:
-    raise RuntimeError("Optuna parent run not found.")
+    if experiment is None:
+        raise RuntimeError("Experiment ai4i not found.")
 
-best_run = runs[0]
-run_id = best_run.info.run_id
+    runs = client.search_runs(
+        experiment_ids=[experiment.experiment_id],
+        filter_string="tags.mlflow.runName = 'optuna_search'",
+        order_by=["attributes.start_time DESC"],
+        max_results=1
+    )
 
-# Retrieve the model and decision threshold
-model_uri = f"runs:/{run_id}/model"
-threshold = float(best_run.data.params["decision_threshold"])
+    if not runs:
+        raise RuntimeError("Optuna parent run not found.")
 
-print("Source Run ID:", run_id)
-print("Decision Threshold:", threshold)
+    best_run = runs[0]
+    run_id = best_run.info.run_id
 
-# Register the model
-registered_model = mlflow.register_model(
-    model_uri=model_uri,
-    name=MODEL_NAME
-)
+    model_uri = f"runs:/{run_id}/model"
+    threshold = float(best_run.data.params["decision_threshold"])
 
-version = registered_model.version
+    print("Source Run ID:", run_id)
+    print("Decision Threshold:", threshold)
 
-# Assign champion alias
-client.set_registered_model_alias(
-    name=MODEL_NAME,
-    alias=MODEL_ALIAS,
-    version=version
-)
+    registered_model = mlflow.register_model(
+        model_uri=model_uri,
+        name=MODEL_NAME
+    )
 
-print(f"\nModel registered: {MODEL_NAME}")
-print("Model version:", version)
-print("Alias assigned:", MODEL_ALIAS)
+    version = registered_model.version
 
-# Load model using the champion alias
-champion_uri = f"models:/{MODEL_NAME}@{MODEL_ALIAS}"
-model = mlflow.sklearn.load_model(champion_uri)
+    client.set_registered_model_alias(
+        name=MODEL_NAME,
+        alias=MODEL_ALIAS,
+        version=version
+    )
 
-print("\nLoaded model:", champion_uri)
+    print(f"\nModel registered: {MODEL_NAME}")
+    print("Model version:", version)
+    print("Alias assigned:", MODEL_ALIAS)
 
-# Read five test records
-test = pd.read_csv(DATA / "test.csv")
-X = test.drop(columns=["Machine failure"]).head(5)
-actual = test["Machine failure"].head(5)
+    champion_uri = f"models:/{MODEL_NAME}@{MODEL_ALIAS}"
+    model = mlflow.sklearn.load_model(champion_uri)
 
-# Predict probabilities and apply the saved threshold
-probabilities = model.predict_proba(X)[:, 1]
-predictions = (probabilities >= threshold).astype(int)
+    print("\nLoaded model:", champion_uri)
 
-# Display results
-results = pd.DataFrame({
-    "Actual": actual.values,
-    "Failure_Probability": probabilities.round(4),
-    "Predicted": predictions
-})
+    test = pd.read_csv(DATA / "test.csv")
+    X = test.drop(columns=["Machine failure"]).head(5)
+    actual = test["Machine failure"].head(5)
 
-print("\nFive test predictions:")
-print(results.to_string(index=False))
+    probabilities = model.predict_proba(X)[:, 1]
+    predictions = (probabilities >= threshold).astype(int)
+
+    results = pd.DataFrame({
+        "Actual": actual.values,
+        "Failure_Probability": probabilities.round(4),
+        "Predicted": predictions
+    })
+
+    print("\nFive test predictions:")
+    print(results.to_string(index=False))
+
+    return version
+
+
+if __name__ == "__main__":
+    main()

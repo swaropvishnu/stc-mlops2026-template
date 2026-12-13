@@ -8,4 +8,5 @@ dvc>=3.50
 mlflow>=2.14
 great_expectations>=1.0
 optuna>=4.0
+pytest>=8.0
 jupyter
