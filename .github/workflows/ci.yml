@@ -1,0 +1,72 @@
+
+name: MLOps CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest ruff
+
+      - name: Download AI4I dataset
+        run: |
+          mkdir -p data/raw
+          curl -L "https://archive.ics.uci.edu/static/public/601/ai4i+2020+predictive+maintenance+dataset.zip" -o ai4i.zip
+          unzip -o ai4i.zip -d data/raw
+          test -f data/raw/ai4i2020.csv
+
+      - name: Lint with Ruff
+        run: ruff check src tests
+
+      - name: Validate raw data
+        run: python -m src.validate
+
+      - name: Prepare processed data
+        run: python -m src.prepare
+
+      - name: Start MLflow tracking server
+        run: |
+          nohup mlflow server \
+            --backend-store-uri sqlite:///mlflow.db \
+            --default-artifact-root ./mlartifacts \
+            --host 127.0.0.1 \
+            --port 5000 > mlflow.log 2>&1 &
+
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:5000/health; then
+              echo "MLflow server is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          cat mlflow.log
+          exit 1
+
+      - name: Train model
+        run: python -m src.train
+
+      - name: Register champion model
+        run: python -m src.register_and_score
+
+      - name: Run pytest
+        run: python -m pytest tests/ -v
