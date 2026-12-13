@@ -5,5 +5,6 @@ prepare:
 train:
   model: random_forest   # or logistic_regression
   n_estimators: 200
-  max_depth: null
+  max_depth: 10  #null
+  "random_state": 42 #new
   seed: 42
