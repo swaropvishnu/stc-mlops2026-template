@@ -1,9 +1,7 @@
 
 from prefect import flow, task
 
-from src import validate
-from src import train
-from src import register_and_score
+from src import register_and_score, train, validate
 
 
 @task(name="Validate Data")
